@@ -1,0 +1,134 @@
+
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    restart: always
+    ports:
+      - "27017:27017"
+    networks:
+      - shared-network
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username $${MONGO_INITDB_ROOT_USERNAME} --password $${MONGO_INITDB_ROOT_PASSWORD} --authenticationDatabase admin --eval 'db.runCommand({ ping: 1 })' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  # RabbitMQ Message Broker
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"    # AMQP port
+      - "15672:15672"  # Management UI port
+    networks:
+      - shared-network
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: password123
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # User Service
+  user-service:
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+      target: development
+    image: user-service:latest
+    container_name: user-service
+    restart: always
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      MONGODB_URI: mongodb://admin:password123@mongodb:27017/user-service?authSource=admin&directConnection=true
+      JWT_SECRET: dev-jwt-secret-change
+      RABBITMQ_URL: amqp://admin:password123@rabbitmq:5672
+    ports:
+      - "3001:3001"
+    networks:
+      - shared-network
+    volumes:
+      - ./user-service:/app
+      - /app/node_modules
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  # Product Service
+  product-service:
+    build:
+      context: ./product-service
+      dockerfile: Dockerfile
+      target: development
+    image: product-service:latest
+    container_name: product-service
+    restart: always
+    environment:
+      NODE_ENV: development
+      PORT: 3002
+      MONGODB_URI: mongodb://admin:password123@mongodb:27017/product-service?authSource=admin&directConnection=true
+    ports:
+      - "3002:3002"
+    networks:
+      - shared-network
+    volumes:
+      - ./product-service:/app
+      - /app/node_modules
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  # Order Service
+  order-service:
+    build:
+      context: ./order-service
+      dockerfile: Dockerfile
+      target: development
+    image: order-service:latest
+    container_name: order-service
+    restart: always
+    environment:
+      NODE_ENV: development
+      PORT: 3003
+      MONGODB_URI: mongodb://admin:password123@mongodb:27017/order-service?authSource=admin&directConnection=true
+      RABBITMQ_URL: amqp://admin:password123@rabbitmq:5672
+    ports:
+      - "3003:3003"
+    networks:
+      - shared-network
+    volumes:
+      - ./order-service:/app
+      - /app/node_modules
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+networks:
+  shared-network:
+    driver: bridge
+
+volumes:
+  mongo-data:
+    driver: local
+  rabbitmq-data:
+    driver: local
+
